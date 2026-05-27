@@ -30,7 +30,7 @@ from task_tree.sensor_reading import SensorReading
 from task_tree.task_node import TaskNode
 from task_tree.pick_and_place_tree import build_pick_and_place_tree, TABLE_Z, TARGET_XY
 from task_tree.task_tree_manager import TaskTreeManager
-from tools.octo_adapter import OctoAdapter
+from tools.openvla_adapter import OpenVLAAdapter
 
 # Constants
 WORLD_XML = str(_SIM_DIR / "scene" / "world.xml")
@@ -109,7 +109,7 @@ def do_init(state_path, img_path):
     # Setup TaskTreeManager and OctoAdapter
     nodes = build_pick_and_place_tree()
     manager = TaskTreeManager(nodes)
-    adapter = OctoAdapter()
+    adapter = OpenVLAAdapter()
     adapter.set_current_pos(data.qpos[qpas].copy())
 
     # Pre-warm JAX key generator arrays (standard RNG state serialization)
@@ -177,20 +177,7 @@ def render_and_overlay(model, data, manager, img_path, additional_text=None):
 
 
 def do_step(state_path, img_path):
-    print("[STEP] Loading state and lazy-importing ML libraries ...")
-    if not os.path.exists(state_path):
-        print(f"[ERROR] State file '{state_path}' not found! Run --init first.")
-        sys.exit(1)
-
-    # 1. Load ML packages
-    try:
-        import jax
-        from octo.model.octo_model import OctoModel
-    except ImportError as exc:
-        print(f"[ERROR] Required ML packages not found. Run this inside 'vla' conda environment: {exc}")
-        sys.exit(1)
-
-    # 2. Re-instantiate model & data
+    # 1. Re-instantiate model & data
     model = mujoco.MjModel.from_xml_path(WORLD_XML)
     data  = mujoco.MjData(model)
     apply_gains(model, _GAINS)
@@ -215,7 +202,7 @@ def do_step(state_path, img_path):
     model.eq_data[:] = state['eq_data']
 
     # Load Adapter
-    adapter = OctoAdapter()
+    adapter = OpenVLAAdapter()
     adapter.set_current_pos(state['adapter_qpos'])
 
     # Load TaskTreeManager
@@ -226,52 +213,23 @@ def do_step(state_path, img_path):
         node.steps_active = int(state['node_steps'][idx])
         node.status = str(state['node_statuses'][idx])
 
-    # Settle RNG key
-    jax_rng_key = state['jax_rng']
-    rng_key = jax.random.PRNGKey(int(jax_rng_key[0]))
-    if jax_rng_key[0] == 0:
-        # Re-seed on step 0
-        rng_key = jax.random.PRNGKey(42)
-
     status_dict = manager.get_status_dict()
     active_node = status_dict["active_node"]
     instruction = status_dict["instruction"]
 
     print(f"\n▶ CURRENT ACTIVE SUBTASK: {active_node} ('{instruction}')")
 
-    # 3. Visual observation capture & VLA model query
+    # 2. Visual observation
     print("[STEP] Generating bird's-eye visual observation from overhead camera ...")
     ren_overhead = mujoco.Renderer(model, height=256, width=256)
     ren_overhead.update_scene(data, camera=CAM_OVERHEAD)
     overhead_rgb = ren_overhead.render().copy()
 
-    # Model inference
-    print("[STEP] Querying GPU JAX Octo model ...")
-    octo_model = OctoModel.load_pretrained("hf://rail-berkeley/octo-small-1.5")
-    task = octo_model.create_tasks(texts=[instruction])
-
-    # Add temporal history and batch dims
-    image_observation = np.expand_dims(np.expand_dims(overhead_rgb, axis=0), axis=0)
-    observation = {
-        "image_primary": image_observation,
-        "pad_mask": np.array([[True]]),
-        "timestep_pad_mask": np.array([[True]])
-    }
-
-    # Split RNG
-    rng_key, subkey = jax.random.split(rng_key)
-    actions = octo_model.sample_actions(observation, task, rng=subkey)
-    action = np.asarray(actions[0, 0], dtype=np.float64)
-
-    # Apply safety multiplier
-    action[:6] = action[:6] * 0.05
-    print(f"[STEP] Predicted raw deltas (scaled): {np.round(action[:6], 4)}")
-
-    # Feed into Adapter
-    cmd_dict = adapter.actions_to_joint_cmd(action)
+    # 3. OpenVLA inference
+    print("[STEP] Querying OpenVLA model ...")
+    cmd_dict = adapter.predict(overhead_rgb, instruction)
     target_qpos = cmd_dict["joint_positions"]
     em_command  = cmd_dict["em_command"]
-
     print(f"[STEP] Target joint positions: {np.round(target_qpos, 3)}")
     print(f"[STEP] Target EM Gripper State: {'ACTIVE' if em_command else 'INACTIVE'}")
 
@@ -282,7 +240,6 @@ def do_step(state_path, img_path):
     # EM Controller state changes
     if active_node == "GRASP":
         if em_command and not data.eq_active[model.eq_equality("em_weld").id]:
-            # Zero velocities first to snap clean
             data.qvel[:] = 0.0
             em_activate(model, data, threshold_m=0.05)
             print("[GRASP] Snap box and activate weld constraint!")
@@ -291,10 +248,9 @@ def do_step(state_path, img_path):
             em_deactivate(model, data)
             print("[PLACE] Deactivate weld constraint - releasing box!")
 
-    # 4. Advance physics by 16 simulation steps (representing 6 Hz VLA control interval)
+    # 4. Advance physics
     print(f"[STEP] Stepping MuJoCo physics for {RENDER_SKIP} iterations ...")
     for _ in range(RENDER_SKIP):
-        # Force pin box pre-grasp to prevent drifting due to micro-vibrations
         if active_node in ["SEARCH", "APPROACH"]:
             box_init_xy = np.array([0.76, 0.0, TABLE_Z + 0.05, 1.0, 0.0, 0.0, 0.0])
             data.qpos[box_qpa:box_qpa + 7] = box_init_xy
@@ -305,15 +261,11 @@ def do_step(state_path, img_path):
     reading = SensorReading.from_mujoco(model, data)
     manager.step(reading)
 
-    # Print transitioned state if any
     status_dict_after = manager.get_status_dict()
     if status_dict_after["active_node"] != active_node:
         print(f"[TRANSITION] Subtask completed! Transitioning to: {status_dict_after['active_node']} 🎉")
 
-    # Re-serialize PRNGKey state
-    jax_rng_state = np.array([rng_key[0], rng_key[1]], dtype=np.uint32)
-
-    # Save state back
+    # Save state
     np.savez(
         state_path,
         qpos=data.qpos,
@@ -325,14 +277,13 @@ def do_step(state_path, img_path):
         eq_active0=model.eq_active0,
         eq_data=model.eq_data,
         adapter_qpos=adapter._qpos,
-        jax_rng=jax_rng_state,
+        jax_rng=np.array([0, 0], dtype=np.uint32),
         active_idx=np.array([manager._idx]),
         node_steps=np.array([n.steps_active for n in manager._nodes]),
         node_statuses=np.array([n.status for n in manager._nodes])
     )
     print("[STEP] State saved successfully ✅")
 
-    # Render frame
     step_info = f"Joint targets set. EM={'ON' if em_command else 'OFF'}"
     render_and_overlay(model, data, manager, img_path, step_info)
 
