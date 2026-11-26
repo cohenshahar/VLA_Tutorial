@@ -48,32 +48,32 @@
 
       <!-- Arm kinematic chain -->
       <body name="link_1" pos="0 0 0.4">
-        <joint name="joint_a1" pos="0 0 0" axis="0 0 -1" range="-2.96706 2.96706"/>
+        <joint name="joint_a1" pos="0 0 0" axis="0 0 -1" range="-2.96706 2.96706" limited="true"/>
         <geom type="mesh" rgba="1 0.42 0 1" mesh="link_1"
               contype="1" conaffinity="2"/>
 
         <body name="link_2" pos="0.025 0 0">
-          <joint name="joint_a2" pos="0 0 0" axis="0 1 0" range="-3.31613 0.785398"/>
+          <joint name="joint_a2" pos="0 0 0" axis="0 1 0" range="-3.31613 0.785398" limited="true"/>
           <geom type="mesh" rgba="1 0.42 0 1" mesh="link_2"
                 contype="1" conaffinity="2"/>
 
           <body name="link_3" pos="0.455 0 0">
-            <joint name="joint_a3" pos="0 0 0" axis="0 1 0" range="-2.0944 2.72271"/>
+            <joint name="joint_a3" pos="0 0 0" axis="0 1 0" range="-2.0944 2.72271" limited="true"/>
             <geom type="mesh" rgba="1 0.42 0 1" mesh="link_3"
                   contype="1" conaffinity="2"/>
 
             <body name="link_4" pos="0 0 0.035">
-              <joint name="joint_a4" pos="0 0 0" axis="-1 0 0" range="-3.22886 3.22886"/>
+              <joint name="joint_a4" pos="0 0 0" axis="-1 0 0" range="-3.22886 3.22886" limited="true"/>
               <geom type="mesh" rgba="1 0.42 0 1" mesh="link_4"
                     contype="1" conaffinity="2"/>
 
               <body name="link_5" pos="0.42 0 0">
-                <joint name="joint_a5" pos="0 0 0" axis="0 1 0" range="-2.0944 2.0944"/>
+                <joint name="joint_a5" pos="0 0 0" axis="0 1 0" range="-2.0944 2.0944" limited="true"/>
                 <geom type="mesh" rgba="1 0.42 0 1" mesh="link_5"
                       contype="1" conaffinity="2"/>
 
                 <body name="link_6" pos="0.08 0 0">
-                  <joint name="joint_a6" pos="0 0 0" axis="-1 0 0" range="-6.10865 6.10865"/>
+                  <joint name="joint_a6" pos="0 0 0" axis="-1 0 0" range="-6.10865 6.10865" limited="true"/>
                   <geom type="mesh" rgba="0.3 0.3 0.3 1" mesh="link_6"
                         contype="1" conaffinity="2"/>
 
@@ -216,12 +216,12 @@
       forcerange raised to ±500 Nm (proximal joints need torque for heavy links).
       kv placeholder value 10 — tune_j1.py sets the real value per joint.
     -->
-    <position name="act_a1" joint="joint_a1" kp="500" kv="10" forcelimited="true" forcerange="-500 500"/>
-    <position name="act_a2" joint="joint_a2" kp="500" kv="10" forcelimited="true" forcerange="-500 500"/>
-    <position name="act_a3" joint="joint_a3" kp="500" kv="10" forcelimited="true" forcerange="-300 300"/>
-    <position name="act_a4" joint="joint_a4" kp="300" kv="10" forcelimited="true" forcerange="-200 200"/>
-    <position name="act_a5" joint="joint_a5" kp="200" kv="10" forcelimited="true" forcerange="-100 100"/>
-    <position name="act_a6" joint="joint_a6" kp="100" kv="10" forcelimited="true" forcerange="-50  50"/>
+    <position name="act_a1" joint="joint_a1" kp="500" forcelimited="true" forcerange="-500 500"/>
+    <position name="act_a2" joint="joint_a2" kp="500" forcelimited="true" forcerange="-500 500"/>
+    <position name="act_a3" joint="joint_a3" kp="500" forcelimited="true" forcerange="-300 300"/>
+    <position name="act_a4" joint="joint_a4" kp="300" forcelimited="true" forcerange="-200 200"/>
+    <position name="act_a5" joint="joint_a5" kp="200" forcelimited="true" forcerange="-100 100"/>
+    <position name="act_a6" joint="joint_a6" kp="100" forcelimited="true" forcerange="-50  50"/>
   </actuator>
 
 </mujoco>

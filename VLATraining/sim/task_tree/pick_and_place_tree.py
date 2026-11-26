@@ -30,7 +30,7 @@ def build_pick_and_place_tree() -> list[TaskNode]:
             name="SEARCH",
             instruction="locate the metal box on the table",
             primitives=["observe_overhead", "observe_wrist"],
-            postcondition=lambda r: np.all(np.isfinite(r.box_pos)),
+            postcondition=lambda r: np.all(np.isfinite(r.box_pos)) and r.box_pos[2] > 0.5,
             timeout_steps=500,
         ),
         TaskNode(
@@ -61,7 +61,7 @@ def build_pick_and_place_tree() -> list[TaskNode]:
             name="LOCATE_TARGET",
             instruction="find the red target zone",
             primitives=["observe_overhead"],
-            postcondition=lambda r: np.all(np.isfinite(r.ee_pos)),
+            postcondition=lambda r: np.all(np.isfinite(r.ee_pos)) and r.ee_pos[2] > 0.5,
             timeout_steps=500,
         ),
         TaskNode(
